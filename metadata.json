@@ -1,0 +1,6 @@
+{
+  "name": "Sigiriya FPV Drone Cinematic",
+  "description": "Photorealistic FPV drone flight and orbit around Sigiriya Rock fortress in Sri Lanka with dynamic motion blur, low canopy skimming, and cinematic flight modes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
