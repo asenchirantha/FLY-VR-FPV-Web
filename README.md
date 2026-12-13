@@ -1,45 +1,64 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# ✈️ FLY VR — Sri Lanka FPV Experiences
 
-# FLY VR — Sri Lanka FPV Experiences
+### The island is your flight path. 🇱🇰
 
-Explore procedurally generated FPV scenes across Sri Lanka. Open a destination page
-for its description and locally served photo gallery, then launch its flight.
+FLY VR is an interactive, browser-based virtual flight experience that allows users to discover the beauty of Sri Lanka through immersive First-Person View (FPV) simulations.
 
-## Run Locally
+From ancient kingdoms and misty highlands to tropical coastlines and vibrant cities, FLY VR brings 18 Sri Lankan destinations to life through procedurally generated 3D environments, cinematic flight paths and interactive flight controls.
 
-**Prerequisites:**  Node.js
+The project explores how immersive web technologies can transform digital tourism by making Sri Lanka's landscapes accessible to anyone, anywhere in the world.
 
+🌐 [Experience FLY VR](https://fly-vr-fpv-web.vercel.app)
 
-1. Install dependencies:
-   `npm install`
-2. Run the app:
-   `npm run dev`
+## ✨ Key Features
 
-## Flight experience
+- 🗺️ Interactive 3D terrain map of Sri Lanka
+- 📍 18 unique travel destinations
+- 🚁 Manual FPV flight simulation
+- 🎬 Cinematic automated flight paths
+- 🥽 Immersive WebXR virtual reality support
+- 🎮 Keyboard, touchscreen and gamepad controls
+- 📷 Customisable camera and cinematic settings
+- 🌄 Procedurally generated 3D environments
+- 🖼️ Destination information and photo galleries
+- 📱 Desktop and mobile accessibility
 
-Choose from 18 destination pages, including Colombo, Bentota, Unawatuna,
-Hikkaduwa, and Arugam Bay beaches, alongside Sri Lanka's heritage sites,
-highlands, and wildlife.
-The landing page includes a raised 3D terrain map: drag to rotate, use the wheel to
-tilt, and hover or focus a marker for its photo preview.
+## 💡 Project Vision
 
-The map uses [Natural Earth 1:10m public-domain country boundaries](https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-admin-0-countries/)
-and a downsampled NASA SRTM 1-arc-second elevation grid, hosted by
-[AWS Open Data](https://registry.opendata.aws/terrain-tiles/). SRTM data courtesy
-of the U.S. Geological Survey. Terrain height is vertically exaggerated for
-readability; rivers and vegetation are illustrative.
+FLY VR aims to explore the intersection of technology,
+tourism and digital storytelling by creating an interactive
+way to experience Sri Lanka from an entirely new perspective.
 
-Switch between cinematic flight paths or select **Manual FPV**. Use **W/A/S/D**,
-**Space/C**, and **Q/E** on a keyboard; on-screen touch controls appear in manual
-mode, and standard gamepads use the left stick to fly, right stick to yaw, and
-triggers to climb or dive.
+The long-term vision is to develop a more immersive virtual
+tourism platform that showcases Sri Lanka's natural beauty,
+cultural heritage and iconic landmarks to a global audience.
 
-Open the camera settings to adjust lens field of view, gimbal tilt, stabilization,
-motion blur, lighting, and color grade. Use the **VR** button with a WebXR-compatible
-browser and headset for immersive stereoscopic flight.
+## 🚀 Run Locally
 
-Destination photos and three-image galleries are served locally from `public/images`;
-each image links to its Wikimedia Commons source and displays the photographer and
-license.
+Prerequisite — Node.js
+
+1. Install dependencies
+
+   npm install
+
+2. Start the development server
+
+   npm run dev
+
+## 🌍 Explore the Experience
+
+Choose a destination. Take control. Discover Sri Lanka
+from above.
+
+No installation or account required to experience the
+live website.
+
+## 🙏 Data & Image Credits
+
+- Natural Earth — Public-domain geographical boundaries
+- NASA SRTM / USGS — Terrain elevation data
+- AWS Open Data — Terrain tile hosting
+- Wikimedia Commons — Destination photography
+
+Individual image credits and licences are available within
+the application.
