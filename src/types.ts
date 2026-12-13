@@ -5,6 +5,26 @@ export type FlightMode =
   | 'full_reel' 
   | 'manual';
 
+export type LocationId =
+  | 'sigiriya'
+  | 'ella'
+  | 'kandy'
+  | 'colombo'
+  | 'galle'
+  | 'mirissa'
+  | 'yala'
+  | 'adams_peak'
+  | 'dambulla'
+  | 'anuradhapura'
+  | 'polonnaruwa'
+  | 'nuwara_eliya'
+  | 'trincomalee'
+  | 'horton_plains'
+  | 'bentota'
+  | 'unawatuna'
+  | 'hikkaduwa'
+  | 'arugam_bay';
+
 export type TimeOfDay = 'golden_hour' | 'tropical_noon' | 'misty_morning' | 'sunset_twilight';
 
 export type ColorGrade = 'vivid' | 'cinematic_teal' | 'golden_amber' | 'neutral_film';

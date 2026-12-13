@@ -15,6 +15,13 @@ import {
   Camera,
   Video,
   Square,
+  Headset,
+  ArrowUp,
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  MoveUp,
+  MoveDown,
 } from 'lucide-react';
 import { FlightMode, TimeOfDay, ColorGrade, DroneSettings } from '../../types';
 
@@ -23,6 +30,9 @@ interface FlightControlsProps {
   onSelectMode: (mode: FlightMode) => void;
   settings: DroneSettings;
   onUpdateSettings: (updater: (prev: DroneSettings) => DroneSettings) => void;
+  vrSupported: boolean;
+  onToggleVR: () => void;
+  onManualInput: (code: string, pressed: boolean) => void;
   onTakeSnapshot: () => void;
   isRecordingVideo: boolean;
   onToggleRecordVideo: () => void;
@@ -34,6 +44,9 @@ export const FlightControls: React.FC<FlightControlsProps> = ({
   onSelectMode,
   settings,
   onUpdateSettings,
+  vrSupported,
+  onToggleVR,
+  onManualInput,
   onTakeSnapshot,
   isRecordingVideo,
   onToggleRecordVideo,
@@ -41,24 +54,44 @@ export const FlightControls: React.FC<FlightControlsProps> = ({
 }) => {
   const [showSettingsDrawer, setShowSettingsDrawer] = React.useState(false);
 
+  const manualButton = (code: string, label: string, icon: React.ReactNode) => (
+    <button
+      key={code}
+      type="button"
+      aria-label={label}
+      title={label}
+      onPointerDown={(event) => {
+        event.preventDefault();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        onManualInput(code, true);
+      }}
+      onPointerUp={() => onManualInput(code, false)}
+      onPointerCancel={() => onManualInput(code, false)}
+      onLostPointerCapture={() => onManualInput(code, false)}
+      className="flex h-12 w-12 touch-none items-center justify-center rounded-xl border border-white/15 bg-slate-950/65 text-white shadow-lg backdrop-blur-md active:scale-95 active:border-amber-300 active:bg-amber-400/25 sm:h-10 sm:w-10"
+    >
+      {icon}
+    </button>
+  );
+
   const flightModes: { id: FlightMode; label: string; icon: React.ReactNode; desc: string }[] = [
     {
       id: 'orbit',
       label: '360° Orbit',
       icon: <RotateCw className="w-4 h-4" />,
-      desc: 'Smooth cinematic orbit skimming the sheer granite cliffs',
+      desc: 'Smooth cinematic orbit around the selected destination',
     },
     {
       id: 'canopy_skim',
       label: 'Low Canopy Skim',
       icon: <Compass className="w-4 h-4" />,
-      desc: 'High-speed tree-top brush over water gardens & vertical rock climb',
+      desc: 'Fast low-level skim and vertical pull-up through the destination',
     },
     {
       id: 'summit_dive',
       label: 'Summit Dive',
       icon: <ArrowDownToDot className="w-4 h-4" />,
-      desc: 'Palace ruins glide & power dive past the colossal Lion Paws',
+      desc: 'High-altitude approach and power dive near the destination landmark',
     },
     {
       id: 'full_reel',
@@ -79,11 +112,11 @@ export const FlightControls: React.FC<FlightControlsProps> = ({
       {/* Bottom Main Navigation Bar */}
       <div
         id="flight-control-bar"
-        className="absolute bottom-4 left-1/2 -translate-x-1/2 z-30 w-[95%] max-w-4xl bg-stone-900/85 backdrop-blur-md text-stone-200 border border-stone-700/60 rounded-2xl p-2.5 shadow-2xl transition-all"
+        className="absolute bottom-[max(0.5rem,env(safe-area-inset-bottom))] left-1/2 z-30 w-[calc(100%-1rem)] max-w-4xl -translate-x-1/2 rounded-2xl border border-stone-700/60 bg-stone-900/90 p-2 text-stone-200 shadow-2xl backdrop-blur-md transition-all sm:bottom-4 sm:w-[95%] sm:p-2.5"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           {/* Flight Mode Tabs */}
-          <div className="flex items-center gap-1 overflow-x-auto py-0.5 max-w-full">
+          <div className="flex w-full max-w-full items-center gap-1 overflow-x-auto py-0.5 sm:w-auto">
             {flightModes.map((m) => {
               const isActive = currentMode === m.id;
               return (
@@ -106,8 +139,23 @@ export const FlightControls: React.FC<FlightControlsProps> = ({
           </div>
 
           {/* Quick Action Buttons (Right) */}
-          <div className="flex items-center gap-1.5 ml-auto">
+          <div className="ml-auto flex w-full items-center justify-between gap-1.5 sm:w-auto sm:justify-end">
             {/* Record 4K Video */}
+            <button
+              id="vr-mode-btn"
+              onClick={onToggleVR}
+              disabled={!vrSupported}
+              title={vrSupported ? 'Enter immersive VR (WebXR headset required)' : 'Immersive VR requires a supported WebXR headset and browser'}
+              className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-semibold transition-all ${
+                vrSupported
+                  ? 'border-violet-400/40 bg-violet-500/15 text-violet-200 hover:bg-violet-500/30'
+                  : 'cursor-not-allowed border-stone-700 bg-stone-800/80 text-stone-500'
+              }`}
+            >
+              <Headset className="h-4 w-4" />
+              <span className="hidden sm:inline">VR</span>
+            </button>
+
             <button
               id="record-video-btn"
               onClick={onToggleRecordVideo}
@@ -190,16 +238,43 @@ export const FlightControls: React.FC<FlightControlsProps> = ({
 
         {/* Manual Flight Controls Key Helper */}
         {currentMode === 'manual' && (
-          <div className="mt-2 pt-2 border-t border-stone-700/60 flex flex-wrap items-center justify-between text-[11px] text-amber-300/90 gap-2">
-            <div>
-              <span className="font-semibold text-white">W/A/S/D</span>: Pitch & Roll |{' '}
-              <span className="font-semibold text-white">Space/C</span>: Climb & Dive |{' '}
-              <span className="font-semibold text-white">Q/E</span>: Yaw Left/Right
+          <>
+            <div className="mt-2 hidden flex-wrap items-center justify-between gap-2 border-t border-stone-700/60 pt-2 text-[11px] text-amber-300/90 sm:flex">
+              <div>
+                <span className="font-semibold text-white">W/S</span>: Forward / Reverse |{' '}
+                <span className="font-semibold text-white">A/D</span>: Strafe |{' '}
+                <span className="font-semibold text-white">Space/C</span>: Climb & Dive |{' '}
+                <span className="font-semibold text-white">Q/E</span>: Yaw | <span className="font-semibold text-white">Gamepad</span>: left stick to fly, right stick to yaw, triggers to climb/dive
+              </div>
+              <div className="text-stone-400">FPV Acro Mode Active</div>
             </div>
-            <div className="text-stone-400">FPV Acro Mode Active</div>
-          </div>
+            <div className="border-t border-stone-700/60 pt-2 text-center text-[10px] leading-4 text-amber-200 sm:hidden">
+              Touch controls active · WASD / gamepad supported
+            </div>
+          </>
         )}
       </div>
+
+      {currentMode === 'manual' && (
+        <div className="pointer-events-none absolute inset-x-0 top-[48%] z-30 flex -translate-y-1/2 justify-between px-3 sm:top-[62%] sm:px-7">
+          <div className="pointer-events-auto grid grid-cols-3 gap-1.5">
+            <span />
+            {manualButton('KeyW', 'Fly forward', <ArrowUp className="h-5 w-5" />)}
+            <span />
+            {manualButton('KeyA', 'Strafe left', <ArrowLeft className="h-5 w-5" />)}
+            {manualButton('KeyS', 'Fly backward', <ArrowDown className="h-5 w-5" />)}
+            {manualButton('KeyD', 'Strafe right', <ArrowRight className="h-5 w-5" />)}
+          </div>
+          <div className="pointer-events-auto flex flex-col gap-1.5">
+            {manualButton('Space', 'Climb', <MoveUp className="h-5 w-5" />)}
+            <div className="flex gap-1.5">
+              {manualButton('KeyQ', 'Yaw left', <RotateCw className="h-4 w-4 -scale-x-100" />)}
+              {manualButton('KeyE', 'Yaw right', <RotateCw className="h-4 w-4" />)}
+            </div>
+            {manualButton('KeyC', 'Dive', <MoveDown className="h-5 w-5" />)}
+          </div>
+        </div>
+      )}
 
       {/* Slide-Up Cinematic Settings Panel */}
       {showSettingsDrawer && (
@@ -275,6 +350,58 @@ export const FlightControls: React.FC<FlightControlsProps> = ({
               }
               className="w-full accent-amber-500 cursor-pointer"
             />
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="font-semibold text-stone-300">Wide-Angle Lens FOV</span>
+              <span className="font-mono text-amber-400">{settings.cameraFov}°</span>
+            </div>
+            <input
+              aria-label="Camera field of view"
+              type="range"
+              min="90"
+              max="130"
+              step="1"
+              value={settings.cameraFov}
+              onChange={(e) =>
+                onUpdateSettings((prev) => ({
+                  ...prev,
+                  cameraFov: Number(e.target.value),
+                }))
+              }
+              className="w-full cursor-pointer accent-amber-500"
+            />
+            <div className="flex justify-between text-[10px] text-stone-500">
+              <span>Natural 90°</span>
+              <span>Ultra-wide 130°</span>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="font-semibold text-stone-300">Camera Gimbal Tilt</span>
+              <span className="font-mono text-amber-400">{settings.gimbalTiltDeg}°</span>
+            </div>
+            <input
+              aria-label="Camera gimbal tilt"
+              type="range"
+              min="15"
+              max="45"
+              step="1"
+              value={settings.gimbalTiltDeg}
+              onChange={(e) =>
+                onUpdateSettings((prev) => ({
+                  ...prev,
+                  gimbalTiltDeg: Number(e.target.value),
+                }))
+              }
+              className="w-full cursor-pointer accent-amber-500"
+            />
+            <div className="flex justify-between text-[10px] text-stone-500">
+              <span>Steady cruise</span>
+              <span>Fast FPV</span>
+            </div>
           </div>
 
           {/* Gyro Stabilization (Reelsteady / Gyroflow) */}

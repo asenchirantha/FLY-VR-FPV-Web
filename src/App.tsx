@@ -3,16 +3,38 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useState, useRef, useEffect, useCallback } from 'react';
-import { DroneCanvas, DroneCanvasHandle } from './components/drone/DroneCanvas';
+import { Suspense, lazy, useState, useRef, useEffect, useCallback } from 'react';
+import type { DroneCanvasHandle } from './components/drone/DroneCanvas';
 import { FlightControls } from './components/drone/FlightControls';
 import { FpvOSD } from './components/drone/FpvOSD';
-import { FlightMode, DroneSettings, TelemetryData } from './types';
-import { Info, Volume2, Sparkles, MapPin, X } from 'lucide-react';
+import { LandingPage } from './components/landing/LandingPage';
+import { DestinationPage } from './components/landing/DestinationPage';
+import { FlightMode, DroneSettings, LocationId, TelemetryData } from './types';
+import { ArrowLeft, Info, Volume2, Sparkles, MapPin, X, ChevronDown, Navigation } from 'lucide-react';
+import { getLocation, SRI_LANKA_LOCATIONS } from './locations';
+
+const DroneCanvas = lazy(async () => {
+  const module = await import('./components/drone/DroneCanvas');
+  return { default: module.DroneCanvas };
+});
+
+type AppScreen = 'landing' | 'destination' | 'flight';
+
+function readRoute(): { screen: AppScreen; locationId: LocationId } {
+  const [, route, id] = window.location.pathname.split('/');
+  const destination = SRI_LANKA_LOCATIONS.find((location) => location.id === id);
+  if (destination && route === 'locations') return { screen: 'destination', locationId: destination.id };
+  if (destination && route === 'flight') return { screen: 'flight', locationId: destination.id };
+  return { screen: 'landing', locationId: 'sigiriya' };
+}
 
 export default function App() {
   const canvasHandleRef = useRef<DroneCanvasHandle>(null);
 
+  const [initialRoute] = useState(readRoute);
+  const [screen, setScreen] = useState<AppScreen>(initialRoute.screen);
+  const [locationId, setLocationId] = useState<LocationId>(initialRoute.locationId);
+  const location = getLocation(locationId);
   const [settings, setSettings] = useState<DroneSettings>({
     motionBlurIntensity: 1.0, // 180-degree shutter cinematic blur
     flightSpeedMultiplier: 1.0,
@@ -46,6 +68,9 @@ export default function App() {
   const [recordingDuration, setRecordingDuration] = useState(0);
   const [showInfoModal, setShowInfoModal] = useState(false);
   const [showSoundPrompt, setShowSoundPrompt] = useState(true);
+  const [showLocationPicker, setShowLocationPicker] = useState(false);
+  const [vrSupported, setVrSupported] = useState(false);
+  const [vrStatus, setVrStatus] = useState('');
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
@@ -60,6 +85,43 @@ export default function App() {
     setTelemetry((prev) => ({ ...prev, currentMode: mode }));
     // Canvas updates flight mode via internal flight ref
     // We can also notify the canvas ref
+  };
+
+  const navigate = (nextScreen: AppScreen, nextLocation = locationId) => {
+    const path = nextScreen === 'landing'
+      ? '/'
+      : `/${nextScreen === 'destination' ? 'locations' : 'flight'}/${nextLocation}`;
+    window.history.pushState({ screen: nextScreen, locationId: nextLocation }, '', path);
+    setLocationId(nextLocation);
+    setScreen(nextScreen);
+    if (nextScreen !== 'flight') window.scrollTo(0, 0);
+  };
+
+  const handleExploreLocation = (nextLocation: LocationId) => {
+    navigate('destination', nextLocation);
+  };
+
+  const handleSelectLocation = (nextLocation: LocationId) => {
+    setLocationId(nextLocation);
+    setCurrentMode('orbit');
+    setTelemetry((prev) => ({ ...prev, currentMode: 'orbit' }));
+    setShowLocationPicker(false);
+    navigate('flight', nextLocation);
+  };
+
+  const handleToggleVR = async () => {
+    try {
+      await canvasHandleRef.current?.enterVR();
+      setVrStatus('');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to start immersive VR.';
+      setVrStatus(message);
+    }
+  };
+
+  const handleBackToDestination = () => {
+    if (isRecordingVideo) handleToggleRecordVideo();
+    navigate('destination', locationId);
   };
 
   // Video recording logic using Canvas captureStream
@@ -100,7 +162,7 @@ export default function App() {
           const a = document.createElement('a');
           a.style.display = 'none';
           a.href = url;
-          a.download = `Sigiriya_FPV_Drone_${currentMode}_${Date.now()}.webm`;
+          a.download = `${location.name.replaceAll(' ', '_')}_FPV_${currentMode}_${Date.now()}.webm`;
           document.body.appendChild(a);
           a.click();
           setTimeout(() => {
@@ -130,7 +192,7 @@ export default function App() {
 
     const a = document.createElement('a');
     a.href = dataUrl;
-    a.download = `Sigiriya_FPV_Snapshot_${Date.now()}.png`;
+    a.download = `${location.name.replaceAll(' ', '_')}_FPV_Snapshot_${Date.now()}.png`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -145,18 +207,67 @@ export default function App() {
   };
 
   useEffect(() => {
+    let active = true;
+    const xr = navigator.xr;
+    if (!xr) {
+      setVrSupported(false);
+      return () => {
+        active = false;
+        if (recordIntervalRef.current) clearInterval(recordIntervalRef.current);
+      };
+    }
+
+    xr.isSessionSupported('immersive-vr').then((supported) => {
+      if (active) setVrSupported(supported);
+    }).catch(() => {
+      if (active) setVrSupported(false);
+    });
     return () => {
+      active = false;
       if (recordIntervalRef.current) clearInterval(recordIntervalRef.current);
     };
   }, []);
 
-  return (
-    <div className="relative w-screen h-screen overflow-hidden bg-black select-none font-sans">
+  useEffect(() => {
+    const onPopState = () => {
+      const route = readRoute();
+      setScreen(route.screen);
+      setLocationId(route.locationId);
+      setShowLocationPicker(false);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  return screen === 'landing' ? (
+    <LandingPage
+      locations={SRI_LANKA_LOCATIONS}
+      selectedLocationId={locationId}
+      vrSupported={vrSupported}
+      onExplore={handleExploreLocation}
+      onLaunch={handleSelectLocation}
+    />
+  ) : screen === 'destination' ? (
+    <DestinationPage
+      location={location}
+      onBack={() => navigate('landing')}
+      onLaunch={() => handleSelectLocation(locationId)}
+    />
+  ) : (
+    <Suspense
+      fallback={
+        <div className="flex h-screen w-screen items-center justify-center bg-[#080e11] text-sm font-medium text-emerald-200">
+          Preparing your flight scene…
+        </div>
+      }
+    >
+      <div className="relative w-screen h-screen overflow-hidden bg-black select-none font-sans">
       {/* 3D WebGL FPV Drone Simulator Canvas */}
       <DroneCanvas
         ref={canvasHandleRef}
         settings={settings}
         currentMode={currentMode}
+        locationId={locationId}
         onTelemetryUpdate={handleTelemetryUpdate}
       />
 
@@ -174,6 +285,7 @@ export default function App() {
           telemetry={telemetry}
           isRecordingVideo={isRecordingVideo}
           recordingDuration={recordingDuration}
+          locationName={location.name}
         />
       )}
 
@@ -182,27 +294,102 @@ export default function App() {
         <div className="bg-stone-900/80 backdrop-blur-md border border-stone-700/60 rounded-xl px-3.5 py-2 shadow-lg flex items-center gap-2.5">
           <div className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse" />
           <div>
+            <div className="mb-0.5 text-[8px] font-bold uppercase tracking-[0.2em] text-emerald-300">
+              FLY VR · LIVE FLIGHT
+            </div>
             <div className="text-xs sm:text-sm font-bold tracking-wide text-white flex items-center gap-1.5">
-              <span>SIGIRIYA LION ROCK</span>
+              <span>{location.name.toUpperCase()}</span>
               <span className="text-[10px] font-semibold text-amber-400 bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/30">
                 SRI LANKA
               </span>
+              <button
+                onClick={() => setShowLocationPicker((open) => !open)}
+                aria-label="Choose a Sri Lanka destination"
+                aria-expanded={showLocationPicker}
+                className="ml-1 rounded-md p-0.5 text-stone-300 hover:bg-stone-700/80 hover:text-white"
+              >
+                <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showLocationPicker ? 'rotate-180' : ''}`} />
+              </button>
             </div>
             <div className="text-[10px] text-stone-400 flex items-center gap-1">
               <MapPin className="w-2.5 h-2.5 text-stone-400" />
-              <span>UNESCO World Heritage Site • 180m Granite Monolith</span>
+              <span>{location.region} • {location.elevation}</span>
             </div>
           </div>
         </div>
 
         <button
           onClick={() => setShowInfoModal(true)}
-          title="About Sigiriya and FPV Flight Tech"
+          title={`About ${location.name} and FPV Flight Tech`}
           className="p-2 rounded-xl bg-stone-900/80 hover:bg-stone-800 text-stone-300 border border-stone-700/60 backdrop-blur-md cursor-pointer transition-all shadow-md"
         >
           <Info className="w-4 h-4" />
         </button>
+        <button
+          onClick={handleBackToDestination}
+          title={`Back to ${location.name} overview`}
+          className="flex items-center gap-2 rounded-xl border border-stone-700/60 bg-stone-900/80 px-3 py-2 text-xs font-semibold text-stone-200 shadow-md backdrop-blur-md transition hover:bg-stone-800 hover:text-white"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          <span className="hidden sm:inline">Place overview</span>
+        </button>
       </div>
+
+      {showLocationPicker && (
+        <div className="absolute left-4 top-[4.5rem] z-40 w-[min(92vw,40rem)] overflow-hidden rounded-2xl border border-white/10 bg-slate-950/95 p-3 text-white shadow-2xl backdrop-blur-xl">
+          <div className="mb-2 flex items-center justify-between px-1">
+            <div>
+              <div className="text-sm font-bold tracking-wide">FLY VR DESTINATIONS</div>
+              <div className="text-[11px] text-slate-400">Choose a destination to load its 3D flight scene</div>
+            </div>
+            <button
+              onClick={() => setShowLocationPicker(false)}
+              aria-label="Close destinations"
+              className="rounded-lg p-2 text-slate-400 hover:bg-white/10 hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="grid max-h-[60vh] grid-cols-1 gap-2 overflow-y-auto sm:grid-cols-2">
+            {SRI_LANKA_LOCATIONS.map((destination) => {
+              const isSelected = destination.id === locationId;
+              return (
+                <button
+                  key={destination.id}
+                  onClick={() => handleSelectLocation(destination.id)}
+                  aria-pressed={isSelected}
+                  className={`group relative overflow-hidden rounded-xl border p-3 text-left transition-all ${
+                    isSelected
+                      ? 'border-amber-400/80 bg-amber-400/10'
+                      : 'border-white/10 bg-white/[0.04] hover:border-white/30 hover:bg-white/[0.08]'
+                  }`}
+                >
+                  <div className={`pointer-events-none absolute inset-0 bg-gradient-to-br ${destination.accent} to-transparent opacity-60`} />
+                  <div className="relative flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-sm font-bold">
+                        <Navigation className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                        <span className="truncate">{destination.name}</span>
+                      </div>
+                      <div className="mt-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                        {destination.region} · {destination.landmark}
+                      </div>
+                    </div>
+                    {isSelected && <span className="rounded-full bg-amber-400 px-2 py-0.5 text-[9px] font-black text-slate-950">LIVE</span>}
+                  </div>
+                  <p className="relative mt-2 text-[11px] leading-relaxed text-slate-300">{destination.description}</p>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {vrStatus && (
+        <div role="status" className="absolute left-1/2 top-20 z-40 -translate-x-1/2 rounded-lg border border-rose-400/30 bg-slate-950/90 px-3 py-2 text-xs text-rose-200 shadow-xl">
+          {vrStatus}
+        </div>
+      )}
 
       {/* Prompt to unmute audio on first load */}
       {showSoundPrompt && !settings.soundEnabled && (
@@ -233,6 +420,12 @@ export default function App() {
         onSelectMode={handleSelectMode}
         settings={settings}
         onUpdateSettings={setSettings}
+        vrSupported={vrSupported}
+        onToggleVR={handleToggleVR}
+        onManualInput={(code, pressed) => {
+          // Keyboard and touch use the same flight-controller bindings.
+          window.dispatchEvent(new KeyboardEvent(pressed ? 'keydown' : 'keyup', { code }));
+        }}
         onTakeSnapshot={handleTakeSnapshot}
         isRecordingVideo={isRecordingVideo}
         onToggleRecordVideo={handleToggleRecordVideo}
@@ -247,7 +440,7 @@ export default function App() {
               <div className="flex items-center gap-2">
                 <Sparkles className="w-5 h-5 text-amber-400" />
                 <h2 className="text-base font-bold text-white">
-                  Sigiriya FPV Drone Cinematic Flight
+                  {location.name} FPV Drone Flight
                 </h2>
               </div>
               <button
@@ -260,11 +453,8 @@ export default function App() {
 
             <div className="space-y-3 text-xs leading-relaxed text-stone-300">
               <p>
-                <strong className="text-amber-400">Sigiriya (Lion Rock)</strong> is an ancient
-                monolithic rock fortress located in the northern Matale District near Dambulla in
-                Sri Lanka. Selected by King Kashyapa (477 – 495 AD) for his new capital, the 180-meter
-                sheer granite plug features terraced summit palace foundations, the famed Mirror Wall,
-                frescoes, and the massive carved Lion’s Paws gateway entrance.
+                <strong className="text-amber-400">{location.name}</strong> — {location.description}{' '}
+                Explore this destination in a procedurally generated real-time 3D flight scene.
               </p>
 
               <div className="bg-stone-800/80 rounded-xl p-3 border border-stone-700 space-y-2">
@@ -277,15 +467,19 @@ export default function App() {
                   </li>
                   <li>
                     <span className="text-white font-medium">360° Cinematic Orbit:</span> Smooth
-                    spline-choreographed orbit hugging the sheer vertical granite cliff face.
+                    spline-choreographed orbit adapted to the selected destination.
                   </li>
                   <li>
                     <span className="text-white font-medium">Low Canopy Skim:</span> Tree-top skimming
-                    over ancient water garden reflecting pools before pulling up vertically 180m.
+                    and dynamic pull-ups through destination-specific scenery.
                   </li>
                   <li>
                     <span className="text-white font-medium">Reelsteady / Gyroflow EIS:</span> Simulated
                     gyro optical smoothing for fluid cinematic transitions.
+                  </li>
+                  <li>
+                    <span className="text-white font-medium">Immersive WebXR:</span> Native
+                    stereoscopic headset rendering with head tracking on supported VR browsers.
                   </li>
                   <li>
                     <span className="text-white font-medium">Web Audio Quad Synth:</span> Real-time
@@ -310,6 +504,7 @@ export default function App() {
           </div>
         </div>
       )}
-    </div>
+      </div>
+    </Suspense>
   );
 }

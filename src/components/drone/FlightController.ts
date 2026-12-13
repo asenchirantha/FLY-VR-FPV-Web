@@ -1,9 +1,10 @@
 import * as THREE from 'three';
-import { FlightMode, TelemetryData } from '../../types';
+import { FlightMode, LocationId, TelemetryData } from '../../types';
 
 export class FlightController {
   public camera: THREE.PerspectiveCamera;
   public mode: FlightMode = 'orbit';
+  public location: LocationId = 'sigiriya';
   public speedMultiplier = 1.0;
   public gimbalTiltDeg = 25.0; // Standard FPV camera up-tilt
   public gyroStabilization = 0.85; // 0 (raw acro) to 1 (gyroflow locked)
@@ -44,6 +45,9 @@ export class FlightController {
   // Telemetry state
   private batteryVoltage = 25.1;
   private flightTimer = 0;
+  private focusHeight = 110;
+  private flightRadius = 1;
+  private flightHeightScale = 1;
 
   constructor(camera: THREE.PerspectiveCamera) {
     this.camera = camera;
@@ -51,6 +55,16 @@ export class FlightController {
   }
 
   private initFlightSplines() {
+    const adaptPath = (points: THREE.Vector3[]) =>
+      points.map(
+        (point) =>
+          new THREE.Vector3(
+            point.x * this.flightRadius,
+            Math.max(5, this.focusHeight + (point.y - 110) * this.flightHeightScale),
+            point.z * this.flightRadius
+          )
+      );
+
     // 1. The Classic Sigiriya 360 Orbit:
     // Smooth 360-degree sweep around the rock, showing off the vertical granite walls,
     // northern Lion Paws, western Mirror Wall, and panoramic tropical horizon.
@@ -64,7 +78,7 @@ export class FlightController {
       new THREE.Vector3(-30, 165, -190),    // South
       new THREE.Vector3(-180, 150, -110),   // South-West
     ];
-    this.orbitSpline = new THREE.CatmullRomCurve3(orbitPoints, true, 'centripetal', 0.5);
+    this.orbitSpline = new THREE.CatmullRomCurve3(adaptPath(orbitPoints), true, 'centripetal', 0.5);
 
     // 2. Low Jungle Canopy Skim & Vertical Cliff Pull-Up:
     // Flits 6-12m above tropical palms, skims reflecting water pools at 130 km/h,
@@ -86,7 +100,7 @@ export class FlightController {
       new THREE.Vector3(-160, 20, -180),
       new THREE.Vector3(-320, 14, -80),
     ];
-    this.canopySpline = new THREE.CatmullRomCurve3(canopyPoints, true, 'centripetal', 0.5);
+    this.canopySpline = new THREE.CatmullRomCurve3(adaptPath(canopyPoints), true, 'centripetal', 0.5);
 
     // 3. Summit Palace Dive:
     // Cruising above summit ruins, diving off the edge past the giant Lion's Paws!
@@ -102,7 +116,7 @@ export class FlightController {
       new THREE.Vector3(-240, 95, 0),     // Climbing back up
       new THREE.Vector3(-160, 180, -110), // Ascending spiral back to high altitude
     ];
-    this.diveSpline = new THREE.CatmullRomCurve3(divePoints, true, 'centripetal', 0.5);
+    this.diveSpline = new THREE.CatmullRomCurve3(adaptPath(divePoints), true, 'centripetal', 0.5);
 
     // 4. Full Master Reel (combines the cinematic highlights)
     const reelPoints = [
@@ -110,10 +124,42 @@ export class FlightController {
       ...orbitPoints,
       ...divePoints.slice(3, 8),
     ];
-    this.fullReelSpline = new THREE.CatmullRomCurve3(reelPoints, true, 'centripetal', 0.4);
+    this.fullReelSpline = new THREE.CatmullRomCurve3(adaptPath(reelPoints), true, 'centripetal', 0.4);
 
-    this.currentCamPos.copy(orbitPoints[0]);
-    this.lastCamPos.copy(orbitPoints[0]);
+    this.currentCamPos.copy(this.orbitSpline.points[0]);
+    this.lastCamPos.copy(this.orbitSpline.points[0]);
+  }
+
+  public setLocation(location: LocationId) {
+    const presets: Record<LocationId, { focus: number; heightScale: number; radius: number }> = {
+      sigiriya: { focus: 110, heightScale: 1, radius: 1 },
+      ella: { focus: 48, heightScale: 0.46, radius: 1.1 },
+      kandy: { focus: 36, heightScale: 0.4, radius: 1 },
+      colombo: { focus: 62, heightScale: 0.48, radius: 1.35 },
+      galle: { focus: 28, heightScale: 0.34, radius: 1.15 },
+      mirissa: { focus: 20, heightScale: 0.3, radius: 1.2 },
+      yala: { focus: 55, heightScale: 0.5, radius: 1.2 },
+      adams_peak: { focus: 170, heightScale: 1.1, radius: 1.15 },
+      dambulla: { focus: 52, heightScale: 0.42, radius: 1.05 },
+      anuradhapura: { focus: 45, heightScale: 0.45, radius: 1.25 },
+      polonnaruwa: { focus: 36, heightScale: 0.38, radius: 1 },
+      nuwara_eliya: { focus: 55, heightScale: 0.5, radius: 1.2 },
+      trincomalee: { focus: 38, heightScale: 0.4, radius: 1.2 },
+      horton_plains: { focus: 62, heightScale: 0.55, radius: 1.3 },
+      bentota: { focus: 20, heightScale: 0.28, radius: 1.25 },
+      unawatuna: { focus: 18, heightScale: 0.25, radius: 1.18 },
+      hikkaduwa: { focus: 19, heightScale: 0.27, radius: 1.22 },
+      arugam_bay: { focus: 21, heightScale: 0.3, radius: 1.25 },
+    };
+    const preset = presets[location];
+    this.location = location;
+    this.focusHeight = preset.focus;
+    this.flightHeightScale = preset.heightScale;
+    this.flightRadius = preset.radius;
+    this.initFlightSplines();
+    this.splineT = 0;
+    this.currentCamTarget.set(0, this.focusHeight, 0);
+    this.camera.position.copy(this.currentCamPos);
   }
 
   public setMode(mode: FlightMode) {
@@ -130,7 +176,7 @@ export class FlightController {
     const clampedDelta = Math.min(delta, 0.1);
 
     let targetPos = new THREE.Vector3();
-    let lookTarget = new THREE.Vector3(0, 120, 0); // Focus on Sigiriya Rock core
+    let lookTarget = new THREE.Vector3(0, this.focusHeight, 0);
     let calculatedRoll = 0;
     let throttle = 0.55;
 
@@ -164,7 +210,7 @@ export class FlightController {
 
       if (this.mode === 'orbit') {
         // In orbit mode: look slightly ahead along tangent, blended with focus on the rock center
-        lookTarget.set(0, 110 + Math.sin(this.splineT * Math.PI * 2) * 15, 0);
+        lookTarget.set(0, this.focusHeight + Math.sin(this.splineT * Math.PI * 2) * 12, 0);
         // Bank into the turn: FPV quadcopters bank heavily during curves
         calculatedRoll = -0.32 * this.speedMultiplier;
         throttle = 0.58;
@@ -250,15 +296,34 @@ export class FlightController {
     const right = new THREE.Vector3(1, 0, 0).applyEuler(this.manualRotation);
     const up = new THREE.Vector3(0, 1, 0);
 
+    const gamepad = navigator.getGamepads?.().find((pad) => pad?.connected) ?? null;
+    const axis = (value: number | undefined) => {
+      const current = value ?? 0;
+      return Math.abs(current) < 0.14 ? 0 : current;
+    };
+    const leftX = axis(gamepad?.axes[0]);
+    const leftY = axis(gamepad?.axes[1]);
+    const rightX = axis(gamepad?.axes[2]);
+    const leftTrigger = gamepad?.buttons[6]?.value ?? 0;
+    const rightTrigger = gamepad?.buttons[7]?.value ?? 0;
+    const forwardInput = Math.max(this.inputs.forward, Math.max(0, -leftY));
+    const backwardInput = Math.max(this.inputs.backward, Math.max(0, leftY));
+    const leftInput = Math.max(this.inputs.left, Math.max(0, -leftX));
+    const rightInput = Math.max(this.inputs.right, Math.max(0, leftX));
+    const yawLeftInput = Math.max(this.inputs.yawLeft, Math.max(0, -rightX));
+    const yawRightInput = Math.max(this.inputs.yawRight, Math.max(0, rightX));
+    const climbInput = Math.max(this.inputs.up, rightTrigger);
+    const diveInput = Math.max(this.inputs.down, leftTrigger);
+
     const accel = new THREE.Vector3();
     const moveSpeed = 95.0 * this.speedMultiplier;
 
-    if (this.inputs.forward) accel.add(forward.clone().multiplyScalar(moveSpeed));
-    if (this.inputs.backward) accel.add(forward.clone().multiplyScalar(-moveSpeed * 0.6));
-    if (this.inputs.left) accel.add(right.clone().multiplyScalar(-moveSpeed * 0.7));
-    if (this.inputs.right) accel.add(right.clone().multiplyScalar(moveSpeed * 0.7));
-    if (this.inputs.up) accel.add(up.clone().multiplyScalar(moveSpeed * 0.8));
-    if (this.inputs.down) accel.add(up.clone().multiplyScalar(-moveSpeed * 0.8));
+    if (forwardInput) accel.add(forward.clone().multiplyScalar(moveSpeed * forwardInput));
+    if (backwardInput) accel.add(forward.clone().multiplyScalar(-moveSpeed * 0.6 * backwardInput));
+    if (leftInput) accel.add(right.clone().multiplyScalar(-moveSpeed * 0.7 * leftInput));
+    if (rightInput) accel.add(right.clone().multiplyScalar(moveSpeed * 0.7 * rightInput));
+    if (climbInput) accel.add(up.clone().multiplyScalar(moveSpeed * 0.8 * climbInput));
+    if (diveInput) accel.add(up.clone().multiplyScalar(-moveSpeed * 0.8 * diveInput));
 
     // Drag / air resistance
     this.manualVel.add(accel.multiplyScalar(delta));
@@ -273,8 +338,8 @@ export class FlightController {
 
     // Yaw / Roll rotation
     const rotSpeed = 1.4;
-    if (this.inputs.yawLeft) this.manualRotation.y += rotSpeed * delta;
-    if (this.inputs.yawRight) this.manualRotation.y -= rotSpeed * delta;
+    if (yawLeftInput) this.manualRotation.y += rotSpeed * yawLeftInput * delta;
+    if (yawRightInput) this.manualRotation.y -= rotSpeed * yawRightInput * delta;
     if (this.inputs.rollLeft) this.manualRotation.z += rotSpeed * delta;
     if (this.inputs.rollRight) this.manualRotation.z -= rotSpeed * delta;
 

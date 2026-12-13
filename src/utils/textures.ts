@@ -197,6 +197,36 @@ export function createJungleTerrainTexture(width = 1024, height = 1024): THREE.C
   return texture;
 }
 
+export function createBeachSandTexture(width = 512, height = 512): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d')!;
+  const image = ctx.createImageData(width, height);
+
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const nx = x / width;
+      const ny = y / height;
+      const broad = fbm(nx * 12, ny * 12, 3);
+      const grain = fbm(nx * 95, ny * 95, 2);
+      const index = (y * width + x) * 4;
+      image.data[index] = Math.max(0, Math.min(255, 202 + broad * 13 + grain * 9));
+      image.data[index + 1] = Math.max(0, Math.min(255, 177 + broad * 12 + grain * 9));
+      image.data[index + 2] = Math.max(0, Math.min(255, 132 + broad * 10 + grain * 7));
+      image.data[index + 3] = 255;
+    }
+  }
+
+  ctx.putImageData(image, 0, 0);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(3, 2);
+  return texture;
+}
+
 /**
  * Water Garden Reflected Water Texture
  */

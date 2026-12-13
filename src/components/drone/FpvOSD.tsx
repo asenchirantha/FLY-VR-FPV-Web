@@ -5,12 +5,14 @@ interface FpvOSDProps {
   telemetry: TelemetryData;
   isRecordingVideo: boolean;
   recordingDuration: number;
+  locationName: string;
 }
 
 export const FpvOSD: React.FC<FpvOSDProps> = ({
   telemetry,
   isRecordingVideo,
   recordingDuration,
+  locationName,
 }) => {
   const formatTime = (totalSec: number) => {
     const mins = Math.floor(totalSec / 60);
@@ -20,9 +22,9 @@ export const FpvOSD: React.FC<FpvOSDProps> = ({
 
   const modeLabels: Record<string, string> = {
     orbit: 'CINEMATIC 360° ORBIT',
-    canopy_skim: 'LOW JUNGLE CANOPY SKIM',
-    summit_dive: 'SUMMIT PALACE DIVE',
-    full_reel: 'CINEMATIC MASTER REEL',
+    canopy_skim: 'LOW LEVEL CANOPY RUN',
+    summit_dive: 'LANDMARK SUMMIT DIVE',
+    full_reel: 'DESTINATION CINEMATIC REEL',
     manual: 'MANUAL ACRO FPV PILOT',
   };
 
@@ -61,7 +63,7 @@ export const FpvOSD: React.FC<FpvOSDProps> = ({
             </span>
           </div>
           <div className="text-[10px] tracking-widest text-emerald-400/80 mt-0.5">
-            SIGIRIYA LION ROCK • SRI LANKA
+            {locationName.toUpperCase()} • SRI LANKA
           </div>
         </div>
 
@@ -153,7 +155,7 @@ export const FpvOSD: React.FC<FpvOSDProps> = ({
             </div>
           </div>
           <div>
-            <div className="text-[10px] text-emerald-400/70">ROCK DISTANCE</div>
+            <div className="text-[10px] text-emerald-400/70">LANDMARK DISTANCE</div>
             <div className="text-xs sm:text-sm font-semibold text-emerald-300">
               {telemetry.distanceToRockM} M
             </div>

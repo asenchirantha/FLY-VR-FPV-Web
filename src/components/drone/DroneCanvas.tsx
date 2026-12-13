@@ -1,24 +1,26 @@
 import { useEffect, useRef, forwardRef, useImperativeHandle } from 'react';
 import * as THREE from 'three';
-import { SigiriyaWorld } from './SigiriyaWorld';
+import { SriLankaWorld } from './SriLankaWorld';
 import { FlightController } from './FlightController';
 import { MotionBlurPass } from './MotionBlurPass';
-import { DroneSettings, TelemetryData, FlightMode } from '../../types';
+import { DroneSettings, TelemetryData, FlightMode, LocationId } from '../../types';
 import { droneAudio } from '../../utils/audio';
 
 export interface DroneCanvasHandle {
   takeSnapshot: () => string | null;
   getCanvasElement: () => HTMLCanvasElement | null;
+  enterVR: () => Promise<void>;
 }
 
 interface DroneCanvasProps {
   settings: DroneSettings;
   currentMode: FlightMode;
+  locationId: LocationId;
   onTelemetryUpdate: (telemetry: TelemetryData) => void;
 }
 
 export const DroneCanvas = forwardRef<DroneCanvasHandle, DroneCanvasProps>(function DroneCanvas(
-  { settings, currentMode, onTelemetryUpdate },
+  { settings, currentMode, locationId, onTelemetryUpdate },
   ref
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -28,10 +30,9 @@ export const DroneCanvas = forwardRef<DroneCanvasHandle, DroneCanvasProps>(funct
   const sceneRef = useRef<THREE.Scene | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
-  const worldRef = useRef<SigiriyaWorld | null>(null);
+  const worldRef = useRef<SriLankaWorld | null>(null);
   const flightRef = useRef<FlightController | null>(null);
   const blurPassRef = useRef<MotionBlurPass | null>(null);
-  const animFrameId = useRef<number>(0);
   const clockRef = useRef<THREE.Clock>(new THREE.Clock());
 
   // Settings ref to access fresh values in render loop without re-triggering effect
@@ -46,6 +47,16 @@ export const DroneCanvas = forwardRef<DroneCanvasHandle, DroneCanvasProps>(funct
       return canvas.toDataURL('image/png', 1.0);
     },
     getCanvasElement: () => canvasRef.current,
+    enterVR: async () => {
+      const renderer = rendererRef.current;
+      if (!renderer) throw new Error('The flight scene is not ready yet.');
+      if (!navigator.xr) throw new Error('WebXR is not available in this browser.');
+
+      const session = await navigator.xr.requestSession('immersive-vr', {
+        optionalFeatures: ['local-floor', 'bounded-floor'],
+      });
+      await renderer.xr.setSession(session);
+    },
   }));
 
   useEffect(() => {
@@ -69,6 +80,8 @@ export const DroneCanvas = forwardRef<DroneCanvasHandle, DroneCanvasProps>(funct
       powerPreference: 'high-performance',
       preserveDrawingBuffer: true, // Needed for screenshots & video recording
     });
+    renderer.xr.enabled = true;
+    renderer.xr.setReferenceSpaceType('local-floor');
     renderer.setSize(width, height);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2.0));
     renderer.shadowMap.enabled = true;
@@ -78,7 +91,8 @@ export const DroneCanvas = forwardRef<DroneCanvasHandle, DroneCanvasProps>(funct
     rendererRef.current = renderer;
 
     // 2. Initialize 3D Sigiriya World
-    const world = new SigiriyaWorld(scene);
+    const world = new SriLankaWorld(scene);
+    world.setLocation(locationId);
     world.setTimeOfDay(settings.timeOfDay);
     worldRef.current = world;
 
@@ -120,7 +134,6 @@ export const DroneCanvas = forwardRef<DroneCanvasHandle, DroneCanvasProps>(funct
     clock.start();
 
     const loop = () => {
-      animFrameId.current = requestAnimationFrame(loop);
       const delta = clock.getDelta();
       const currentSet = settingsRef.current;
 
@@ -137,6 +150,7 @@ export const DroneCanvas = forwardRef<DroneCanvasHandle, DroneCanvasProps>(funct
 
       // Step flight & get live telemetry
       const telemetry = flight.update(delta);
+      world.update(delta);
       onTelemetryUpdate(telemetry);
 
       // Procedural audio update
@@ -145,23 +159,28 @@ export const DroneCanvas = forwardRef<DroneCanvasHandle, DroneCanvasProps>(funct
       }
 
       // Render with motion blur post-processing
-      blurPass.render(
-        scene,
-        camera,
-        flight.currentVelocity,
-        flight.angularVelocity,
-        currentSet.motionBlurIntensity,
-        currentSet.colorGrade
-      );
+      if (renderer.xr.isPresenting) {
+        renderer.render(scene, camera);
+      } else {
+        blurPass.render(
+          scene,
+          camera,
+          flight.currentVelocity,
+          flight.angularVelocity,
+          currentSet.motionBlurIntensity,
+          currentSet.colorGrade
+        );
+      }
     };
 
-    loop();
+    renderer.setAnimationLoop(loop);
 
     return () => {
-      cancelAnimationFrame(animFrameId.current);
+      renderer.setAnimationLoop(null);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       resizeObserver.disconnect();
+      droneAudio.setEnabled(false, settingsRef.current.soundVolume);
       world.dispose();
       blurPass.dispose();
       renderer.dispose();
@@ -174,6 +193,13 @@ export const DroneCanvas = forwardRef<DroneCanvasHandle, DroneCanvasProps>(funct
       flightRef.current.setMode(currentMode);
     }
   }, [currentMode]);
+
+  useEffect(() => {
+    worldRef.current?.setLocation(locationId);
+    worldRef.current?.setTimeOfDay(settings.timeOfDay);
+    flightRef.current?.setLocation(locationId);
+    if (flightRef.current) flightRef.current.setMode(currentMode);
+  }, [locationId]);
 
   // Sync Time of Day
   useEffect(() => {
